@@ -22,7 +22,7 @@
 
 ```
 scripts/
-  xiaomi_login.py    小米账号密码登录（getpass 隐藏输入 + 图形验证码），产出 session.json
+  xiaomi_login.py    API 密码登录（getpass + 图形验证码备用；本次实际先走网页登录，见第 1 节）
   mi_cloud.py        带签名请求的薄封装（call / rpc）
   fetch_firmware.py  查云端最新固件（型号 cuco.plug.v3）并下载、核 md5
   fw_tool.py         看固件结构 / 校验、重封、按字符串原地打补丁
@@ -43,26 +43,30 @@ scripts/
 - `openssl`（3.0+，要支持 `-addext`）。
 - 不要用生产/重要环境的网络；实验前备份路由器配置。
 
-## 1. 登录小米云
+## 1. 登录小米云（本次实际走的是网页登录）
 
-`micloud` 走的是账号密码（密码 MD5）登录。直接交互式运行即可：账号用 `input()` 输入，密码用 `getpass` 隐藏输入（不回显，也不会像 `export XM_PASS=...` 那样留进 shell 历史）：
+> **先交代我们实际走通的是哪条路：最后是靠网页登录进去的。** 仓库里的 `scripts/xiaomi_login.py` 是账号密码 + 图形验证码的脚本实现；我们试了很多轮，小米都回 `87001 验证码输入错误`，单靠它没过关。后来在 Chrome 里打开小米账号的身份验证页（API 返回的 `notificationUrl`）由账号主人登好，之后再用同一账号跑一次 API 密码登录，小米不再要验证码，返回 `result: ok` / `code: 0` / `securityStatus: 0`，这才拿到 `session.json`。
+
+**我们这次实际的过程：**
+
+1. 账号密码 API 登录时如果返回 `notificationUrl`（需要网页身份验证），在浏览器里打开这个地址，由账号主人亲自在页面上登录、完成二次验证。
+2. 网页那头信任了这个账号之后，再跑一次 API 密码登录（`scripts/xiaomi_login.py`）；这一次可能不触发验证码，直接返回 `result: ok, code: 0, desc: 成功`，带 `ssecurity / serviceToken / passToken / userId / cUserId` 等字段。`last_resp.json` 可留作核对（敏感，别提交）。
+3. 脚本把这套票据写进私有状态目录的 `session.json`，`mi_cloud.py` 后续就读它。
+
+我们也曾通过 Chrome DevTools Protocol 从网页会话里读到 `serviceToken`、`passToken`、`userId` 等 cookie，但缺 `ssecurity`，而且那条路要在浏览器里折腾调试端口、还容易弄坏浏览器资料——**不推荐**。走上面「网页验证一次 → API 密码登录」最省事。
+
+**为什么还保留 `xiaomi_login.py` 的验证码流程：** 别人的网络/账号未必会触发网页二次验证，脚本按社区方案实现了密码 MD5 + `captCode` 图形验证码（字段名是 `captCode` 不是 `captcha`；带码重试时**绝不能再 GET 一次 `pass/serviceLogin`**，那会换掉会话里的验证码，所以脚本会把第一次的 `_sign` 存进 `sign.txt` 复用）。只是在**我们这次**的账号上没靠它独立过验证码那一关，所以它是备用/参考，不是本次实测走通的路径。若你也卡在 87001、而日志/响应里有 `notificationUrl`，请改走网页登录。
+
+**交互式运行**（账号 `input()`，密码 `getpass` 隐藏输入，不回显、也不像 `export XM_PASS=...` 那样进 shell 历史）：
 
 ```bash
 python scripts/xiaomi_login.py
 # Xiaomi account (phone / email / uid): <小米账号>
 # Xiaomi password (hidden): <密码不回显>
+# 若需要图形验证码，按提示打开状态目录里的 captcha.jpg，再跑一次并输入图里的字母。
 ```
 
-常见情况：小米回 `87001 验证码输入错误`，同时在私有状态目录存下 `captcha.jpg`。打开这张图，再运行一次同一命令；这次输完账号密码后会多问一句验证码，把图里的字母填进去（或者一开始就用 `XM_CAPTCHA=...` 环境变量/参数传入，注意环境变量写法也可能被历史记下）：
-
-```
-Captcha from captcha.jpg (blank = get a fresh one): <图里字母>
-```
-
-两个踩过的坑：
-1. 验证码字段名是 `captCode`，不是 `captcha`。
-2. 带验证码重试时**绝不能再 GET 一次 `pass/serviceLogin`**——它会换掉会话里的验证码，刚读的图就作废了。脚本会把第一次拿到的 `_sign` 存进 `sign.txt`；只要这次填了验证码就复用这个 `_sign`。验证码有时效，要快；若留空则重新要一张新的码和图。
-3. 小米这个登录接口的字段是放在 URL 查询串里发的（`params=post`），所以账号和密码摘要可能出现在本机代理/抓包工具的 URL 日志里——别在不可信网络里用，也别把 HTTP 调试日志发出去。
+另外注意：小米这个登录接口的字段是放在 URL 查询串里发的（`params=post`），账号和密码摘要可能出现在本机代理/抓包工具的 URL 日志里——别在不可信网络里用，也别把 HTTP 调试日志发出去。
 
 登录态（`login_session.pkl`、`sign.txt`、`captcha.jpg`、`session.json`）默认放在 `~/.config/cuco-ota-lab/`（POSIX 下脚本会 chmod 700；Windows 在 `%USERPROFILE%\.config\cuco-ota-lab`），可用 `CUCO_OTA_HOME` 指定别处。`session.json` 含 `ssecurity / service_token / pass_token`，等于完整登录态，**绝对不能提交或发给别人**。不玩了就把这个目录整个删掉。
 

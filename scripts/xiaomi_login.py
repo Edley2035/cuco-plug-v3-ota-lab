@@ -5,8 +5,15 @@ Run it interactively; the password is read with getpass (not echoed, not in shel
 
     python scripts/xiaomi_login.py
 
-First run may fail with 87001 and save `<state>/captcha.jpg`. Open that image, then run again:
-the script asks for the captcha code. Answer promptly -- captchas expire.
+REALITY CHECK (our run, 2026-12): this password+captcha script alone never got through --
+Xiaomi kept answering 87001. What actually worked was: the response carried a
+`notificationUrl`; the account owner signed in and completed verification in a browser
+page; after that, re-running this API password login succeeded directly (`result: ok`,
+`code: 0`, `securityStatus: 0`). If your response has `notificationUrl`, do the web
+login first. See README section 1.
+
+Otherwise: first run may fail with 87001 and save `<state>/captcha.jpg`. Open that image,
+then run again: the script asks for the captcha code. Answer promptly -- captchas expire.
 
 Notes learned the hard way:
   * the captcha field name is `captCode`, not `captcha`;
@@ -130,6 +137,10 @@ def main() -> int:
         return 0
 
     print("login failed: code", j2.get("code"), "-", (j2.get("desc") or j2.get("description") or "")[:120])
+    if j2.get("notificationUrl"):
+        # Our actual successful route: open this in a browser, sign in there, then rerun.
+        print("web verification required; open this URL in a browser, sign in, then run again:")
+        print(j2["notificationUrl"])
     cu = j2.get("captchaUrl")
     if cu:
         r = s.get(ACCOUNT + cu)
