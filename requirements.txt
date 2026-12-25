@@ -1,0 +1,2 @@
+requests>=2.31
+micloud>=0.6

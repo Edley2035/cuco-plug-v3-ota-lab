@@ -1,0 +1,39 @@
+# --- credentials / personal data: NEVER commit ---
+session.json
+session*.json
+*.pkl
+login_session.pkl
+sign.txt
+cookies*
+last_resp*.json
+token.txt
+devices_raw.json
+fw_info.json
+.env
+.env.*
+!.env.example
+
+# --- keys / certificates ---
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# --- firmware binaries (Xiaomi copyright) and downloads ---
+fw/
+downloads/
+serve/
+*.bin
+
+# --- local run artifacts / captures ---
+__pycache__/
+*.pyc
+*.log
+*.log.*
+*.har
+*.pcap*
+captcha*
+.venv/
+.idea/
+.vscode/
